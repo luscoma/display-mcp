@@ -36,7 +36,7 @@ display-mcp/
     mcp_server.py           FastMCP: tools, resources, prompt → streamable_http_app()
     auth.py                 Cloudflare Access JWT TokenVerifier
     render/                 port of dlpreview.py (render, render_hash, fit_line, wrap_lines)
-    cli.py                  `display-mcp-cli check|stamp|render <file>`
+    cli.py                  `display-mcp-cli check|stamp|render|photo <file>`
     prompts/compose.md      the compose_display prompt text
   tests/
   samples/display.json      the sample document (hash ab71629b1ca76ea6)
@@ -165,6 +165,13 @@ Fixes carried in during the port:
 
 `display-mcp-cli check|stamp|render` keeps `dlpreview.py`'s flags and
 output, since `setup.sh` and the runbook use `--check` as a gate.
+
+`display-mcp-cli photo` is the one subcommand with no `dlpreview.py`
+ancestor: it converts a photograph into a document rather than reading one
+(`render/photo.py`, one full-bleed `sprite` op dithered onto the inks). It
+is authoring-side only -- the server never calls it, and it adds no
+dependency the server did not already have, which is why it lives in the
+package rather than beside it.
 
 ## MCP server
 

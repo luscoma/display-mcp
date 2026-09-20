@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import argparse
 import copy
 import json
 from pathlib import Path
@@ -347,3 +348,205 @@ def test_firmware_vocabulary_default_yaml_path_is_the_repo_firmware_yaml():
     assert path.name == "epaper-schedule.yaml"
     assert path.parent.name == "firmware"
     assert path.exists()
+
+
+# --- photo -------------------------------------------------------------
+
+
+def _photo_file(tmp_path: Path, name: str = "photo.png") -> Path:
+    """A small, deterministic stand-in for a photograph. Deliberately not
+    3:4, so the crop is exercised on the way through."""
+    im = Image.new("RGB", (240, 240))
+    px = im.load()
+    for y in range(240):
+        for x in range(240):
+            px[x, y] = (30 + x, 40 + y, 80 + ((x + y) % 100))
+    path = tmp_path / name
+    im.save(path)
+    return path
+
+
+def _photo(tmp_path, capsys, *extra, cell="24"):
+    """Run `photo` at a cheap cell and hand back (code, stdout, document)."""
+    out = tmp_path / "photo.json"
+    code, stdout, err = _run(
+        ["photo", str(_photo_file(tmp_path)), "-o", str(out), "--cell", cell, *extra], capsys
+    )
+    doc = json.loads(out.read_text()) if out.exists() else None
+    return code, stdout, err, doc
+
+
+def test_photo_writes_a_stamped_one_op_document(tmp_path, capsys):
+    code, stdout, _err, doc = _photo(tmp_path, capsys)
+    assert code == 0
+    assert [op["op"] for op in doc["ops"]] == ["sprite"]
+    # Stamped, so the panel 304s instead of redrawing on every wake.
+    assert doc["meta"]["hash"] == render_hash(doc)
+    assert "generated" not in doc["meta"]
+    assert "50x67 cells at 24 px" in stdout
+    assert "under the ceiling" in stdout
+
+
+def test_photo_validates_without_being_asked_to_preview(tmp_path, capsys):
+    """The bug this pins: validation used to be gated on `--preview`, so
+    the default path wrote documents `check()` would have rejected and
+    said nothing. A cell past PHOTO_MAX_CELL is now refused outright, and
+    anything else check() finds is printed."""
+    src, out = _photo_file(tmp_path), tmp_path / "photo.json"
+    code, _stdout, err = _run(
+        ["photo", str(src), "-o", str(out), "--cell", "200"], capsys
+    )
+    assert code == 2
+    assert "overhangs the canvas" in err
+    assert not out.exists()
+
+
+def test_photo_says_so_when_it_could_not_validate(tmp_path, capsys):
+    """Without fonts `check()` cannot run at all (it measures text ops).
+    That is the one reason to skip it, and it has to be said out loud
+    rather than looking like a clean bill of health."""
+    code, stdout, _err, doc = _photo(
+        tmp_path, capsys, "--font-dir", str(tmp_path / "no-fonts")
+    )
+    assert code == 0 and doc is not None
+    assert "not validated" in stdout
+
+
+def test_photo_preview_and_graded_write_their_pngs(font_dir, tmp_path, capsys):
+    src, out = _photo_file(tmp_path), tmp_path / "photo.json"
+    preview, graded = tmp_path / "preview.png", tmp_path / "graded.png"
+    code, stdout, _err = _run(
+        ["photo", str(src), "-o", str(out), "--cell", "24",
+         "--preview", str(preview), "--graded", str(graded),
+         "--font-dir", str(font_dir)],
+        capsys,
+    )
+    assert code == 0
+    assert Image.open(preview).size == (1200, 1600)
+    assert Image.open(graded).size == (1200, 1600)
+    assert str(preview) in stdout and str(graded) in stdout
+
+
+def test_photo_without_preview_needs_no_fonts(tmp_path, capsys):
+    """The only flag in this subcommand that touches a font is --preview."""
+    code, _stdout, _err, doc = _photo(tmp_path, capsys, "--font-dir", str(tmp_path / "none"))
+    assert code == 0 and doc is not None
+
+
+def test_photo_background_without_subjects_exits_2(tmp_path, capsys):
+    code, _stdout, err, doc = _photo(tmp_path, capsys, "--background", "0.8")
+    assert code == 2
+    assert "--subject" in err
+    assert doc is None
+
+
+def test_photo_subjects_imply_a_background_amount(tmp_path, capsys):
+    """Subjects have no purpose but saying what the background is behind,
+    so placing them and passing no amount must not be a silent no-op."""
+    _code, plain, _err, plain_doc = _photo(tmp_path, capsys)
+    code, stdout, _err, doc = _photo(tmp_path, capsys, "--subject", "0.4,0.5,0.2,0.2")
+    assert code == 0
+    assert "background 82% auto" in stdout
+    assert "background 0% auto" in plain
+    assert doc["ops"] != plain_doc["ops"]
+
+
+def test_photo_background_ink_is_named_in_the_report_and_used(tmp_path, capsys):
+    _code, _out, _err, auto = _photo(tmp_path, capsys, "--subject", "0.4,0.5,0.2,0.2")
+    code, stdout, _err, white = _photo(
+        tmp_path, capsys, "--subject", "0.4,0.5,0.2,0.2",
+        "--background", "1", "--background-ink", "white",
+    )
+    assert code == 0
+    assert "background 100% white" in stdout
+    assert white["ops"] != auto["ops"]
+    op = white["ops"][0]
+    corner = {op["palette"][ch] for row in op["rows"][:6] for ch in row[-8:]}
+    assert corner == {"white"}
+
+
+def test_photo_unknown_background_ink_exits_2_and_lists_the_legal_ones(tmp_path, capsys):
+    code, _stdout, err, doc = _photo(
+        tmp_path, capsys, "--subject", "0.4,0.5,0.2,0.2", "--background-ink", "taupe"
+    )
+    assert code == 2
+    assert "taupe" in err and "chartreuse" in err
+    assert doc is None
+
+
+@pytest.mark.parametrize(
+    "flag, value",
+    [
+        ("--brightness", "1.6"),
+        ("--contrast", "1.9"),
+        ("--saturation", "0.1"),
+        ("--dither", "0.0"),
+        ("--black-point", "90"),
+        ("--white-point", "120"),
+        ("--crop", "0.0,0.5"),
+    ],
+)
+def test_photo_every_knob_reaches_the_conversion(flag, value, tmp_path, capsys):
+    """Each flag has to change the output. Without this the parser could
+    wire `--brightness` to `contrast` and every other test would pass."""
+    _code, _out, _err, base = _photo(tmp_path, capsys)
+    code, _stdout, _err, tweaked = _photo(tmp_path, capsys, flag, value)
+    assert code == 0
+    assert tweaked["ops"] != base["ops"], flag
+
+
+@pytest.mark.parametrize(
+    "value, message",
+    [
+        ("0.5,0.5,0.2", "4 numbers"),
+        ("a,b,c,d", "not 4 numbers"),
+        ("1.5,0.5,0.2,0.2", "outside 0..1"),
+        ("0.5,0.5,0,0.2", "must be positive"),
+        # NaN parses as a float and loses every comparison, so a bare
+        # `rx <= 0` test waves it through into an ellipse that draws
+        # nothing and silently washes the whole picture.
+        ("0.5,0.5,nan,0.2", "outside 0..1"),
+    ],
+)
+def test_photo_rejects_a_malformed_subject(value, message):
+    with pytest.raises(argparse.ArgumentTypeError) as exc:
+        cli._subject(value)
+    assert message in str(exc.value)
+
+
+def test_photo_unreadable_image_exits_2(tmp_path, capsys):
+    bad = tmp_path / "not-an-image.png"
+    bad.write_text("nope")
+    code, _out, err = _run(["photo", str(bad), "-o", str(tmp_path / "o.json")], capsys)
+    assert code == 2
+    assert "cannot read" in err
+
+
+def test_photo_truncated_image_exits_2(tmp_path, capsys):
+    """Pillow decodes lazily, so a half-written file only fails when the
+    pixels are wanted -- which without an explicit load() is an uncaught
+    OSError from inside photo_document()."""
+    src = _photo_file(tmp_path, "whole.png")
+    truncated = tmp_path / "truncated.png"
+    truncated.write_bytes(src.read_bytes()[:400])
+    code, _out, err = _run(
+        ["photo", str(truncated), "-o", str(tmp_path / "o.json"), "--cell", "24"], capsys
+    )
+    assert code == 2
+    assert "cannot read" in err
+
+
+def test_photo_help_quotes_the_defaults_the_renderer_owns():
+    """The parser cannot import the renderer (see `_render`'s docstring),
+    so the numbers in its help are typed out. This is what keeps the two
+    copies honest."""
+    from display_mcp.render import PHOTO_BACKGROUND_AMOUNT, PHOTO_CELL, PHOTO_DITHER, Grade
+
+    parser = cli.build_parser()
+    args = parser.parse_args(["photo", "x.png"])
+    assert (args.cell, args.dither, args.background, args.brightness) == (None, None, None, None)
+
+    photo_help = parser._subparsers._group_actions[0].choices["photo"].format_help()
+    for value in (PHOTO_CELL, PHOTO_DITHER, PHOTO_BACKGROUND_AMOUNT,
+                  Grade().brightness, Grade().contrast, Grade().saturation):
+        assert str(value) in photo_help, value
