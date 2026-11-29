@@ -326,3 +326,53 @@ def test_sprite_repeated_character_after_the_cap_matches_the_firmware(sprite_har
     assert py_overflow == []
     py_warned = {p.split("no palette entry for ")[1].split(";")[0] for p in py_own}
     assert len(py_warned) == 8
+
+
+def test_sprite_at_photograph_density_matches_the_firmware(sprite_harness, font_dir):
+    """A dithered photograph is the opposite regime from every case above:
+    thousands of cells, dozens of distinct characters per row, and runs
+    that are almost always one cell long, so `draw_sprite()`'s run-merge
+    never merges anything and its per-run path runs once per cell.
+
+    That is exactly the shape that once put the panel in safe mode
+    (docs/plans/wake-sleep-flow.md: a std::string per cell, 8,448 of them,
+    and operator new aborting on every wake), so it is worth a case of its
+    own rather than trusting that short rows of long runs generalise.
+
+    The grid comes from `photo_document()` so the pattern is a real
+    dither rather than a guess at what one looks like; only its `cell` is
+    reduced, to keep the diff a 600x800 window instead of the full canvas.
+    The palette is remapped onto the names `_RESOLVE_INK` already knows --
+    colour resolution is `test_mix_table.py`'s job, and this case is about
+    the walk, not the inks.
+    """
+    from PIL import Image
+
+    from display_mcp.render import photo_document
+
+    ramp = Image.new("RGB", (300, 400))
+    px = ramp.load()
+    for y in range(400):
+        for x in range(300):
+            px[x, y] = (40 + (x * 180) // 300, 50 + (y * 150) // 400, 60 + ((x + y) % 120))
+    op = dict(photo_document(ramp, cell=20).document["ops"][0])
+
+    known = ["black", "white", "red", "blue", "yellow", "green", "navy", "grey-dark"]
+    chars = sorted(op["palette"])
+    op["palette"] = {ch: known[i % len(known)] for i, ch in enumerate(chars)}
+    op["cell"] = 10
+
+    assert len(op["rows"]) == 80 and len(op["rows"][0]) == 60
+    assert len(chars) > 20, f"only {len(chars)} distinct cells -- not a photograph"
+    cells = 80 * 60
+    runs = 80 + sum(1 for row in op["rows"] for a, b in zip(row, row[1:], strict=False) if a != b)
+    assert cells / runs < 3, f"mean run is {cells / runs:.1f} cells -- not dense enough"
+
+    start = time.monotonic()
+    diffs, problems = _diff(sprite_harness, font_dir, op, 600, 800)
+    assert problems == []
+    assert not diffs, diffs[:5]
+    # Not a benchmark, a canary: the firmware walk is linear in cells, and
+    # anything that turns it quadratic shows up here long before it shows
+    # up as a panel that never finishes a draw.
+    assert time.monotonic() - start < 60

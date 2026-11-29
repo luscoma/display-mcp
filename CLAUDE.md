@@ -15,7 +15,10 @@ semantics.
   OFF_CANVAS_TOLERANCE; `colour.py` inks, mixes, Ctx; `fonts.py` the Face
   table and load_font; `shapes.py` rounded rect, icon stencil, poly
   geometry, the device-safety limits; `swatches.py`
-  swatch_document/swatch_groups; `firmware_yaml.py` generates
+  swatch_document/swatch_groups; `photo.py` photo_document() — a
+  photograph fitted, graded, background-simplified and Floyd-Steinberg'd
+  onto the inks as one full-bleed `sprite` op, behind
+  `display-mcp-cli photo`; `firmware_yaml.py` generates
   `epaper-schedule.yaml`'s font/icon fences from the tables above;
   `font_metrics.json` the committed cell_height/ink_height data
   `display-mcp-cli font-metrics` writes; `icons/` the forty committed
@@ -24,7 +27,7 @@ semantics.
 - `src/display_mcp/mcp_server.py`, `auth.py`, `prompts/` the MCP side
 - `tests/renderer/` the renderer's tests, one file per concern
   (fields, colour, fonts/text, text_deco, shapes, icon_assets, sprite,
-  poly, swatches); `tests/parity/` the host-compiled firmware diffs
+  poly, swatches, photo); `tests/parity/` the host-compiled firmware diffs
   (poly's scanline, the sprite/rect/circle harnesses, `test_text_deco.py`'s
   draw_text_deco() harness, the device-safety constants,
   `test_mix_table.py`'s mix_on()/built-in-mix table diff,

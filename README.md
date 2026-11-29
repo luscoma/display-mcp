@@ -195,6 +195,18 @@ DISPLAY_MCP_FONT_DIR=./fonts .venv/bin/display-mcp-cli \
   render samples/display.json -o preview.png
 ```
 
+A photograph can be a document too — one full-bleed `sprite` op, dithered
+onto the six inks. `--subject` places an ellipse over each person;
+`--background` is how much of the room outside them to replace, and
+`--background-ink` is what with (by default, a pale version of the room's
+own colour):
+
+```bash
+.venv/bin/display-mcp-cli photo family.jpg -o family.json \
+  --subject 0.24,0.28,0.17,0.15 --subject 0.36,0.74,0.22,0.21 \
+  --subject 0.71,0.47,0.18,0.20
+```
+
 To put it on a host, [`docs/RUNBOOK.md`](docs/RUNBOOK.md). The edge is a
 Cloudflare Tunnel: `cloudflared` dials out, nothing listens on a public port,
 and the host needs no address of its own.

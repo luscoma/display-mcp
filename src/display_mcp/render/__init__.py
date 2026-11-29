@@ -24,8 +24,10 @@ BEZEL_MARGIN, OFF_CANVAS_TOLERANCE: the one leaf every other module reads
 canvas geometry from), ``colour.py`` (inks, mixes, Ctx, document_colors,
 the ink-mixing authoring warnings), ``fonts.py`` (the Face table,
 load_font, the uncompiled-glyph warning), ``shapes.py`` (rounded rect,
-icon stencil, poly geometry, the device-safety limits), and
-``swatches.py`` (swatch_document/swatch_groups) -- with this file left
+icon stencil, poly geometry, the device-safety limits),
+``swatches.py`` (swatch_document/swatch_groups) and ``photo.py``
+(photo_document: a photograph dithered onto the inks as one `sprite`
+op) -- with this file left
 holding ``render()``/``check()`` themselves, the op-field table, the fmt
 template fields, and vocabulary(). Each submodule carries its own
 docstring saying what it owns; the public surface below is unchanged by
@@ -80,6 +82,10 @@ Public surface (final):
     swatch_groups(palette=None) -> [(title, [(label, c, recipe, hex), ...])]
         the same chips, grouped, for a caller that wants the list rather
         than the picture
+    photo_document(image, cell=6, grade=None, background=None, dither=0.7,
+        max_bytes=None) -> PhotoResult   a photograph fitted to the canvas
+        and dithered onto the six inks as one full-bleed `sprite` op;
+        Grade/Background are its two knob bundles
 """
 
 from __future__ import annotations
@@ -135,6 +141,16 @@ from .fonts import (
     resolve_font,
     unknown_font_message,
 )
+from .photo import (
+    PHOTO_BACKGROUND_AMOUNT,
+    PHOTO_CELL,
+    PHOTO_DITHER,
+    PHOTO_MAX_CELL,
+    Background,
+    Grade,
+    PhotoResult,
+    photo_document,
+)
 from .shapes import (
     LUCIDE_ICONS,
     MAX_COORD,
@@ -160,7 +176,7 @@ from .shapes import (
 from .swatches import swatch_document, swatch_groups
 
 # Every name this package hands out, defined here or re-exported from a
-# submodule (colour.py/fonts.py/shapes.py/swatches.py): the split changes
+# submodule (colour.py/fonts.py/shapes.py/swatches.py/photo.py): the split changes
 # where each one lives, never what `display_mcp.render` itself exposes.
 # Private names are included too -- tests and docs/plans/ import several
 # of them directly (`_grounds`, `_draw_rounded_rect`, `_poly_spans`, ...),
@@ -269,6 +285,15 @@ __all__ = [
     # swatches.py
     "swatch_document",
     "swatch_groups",
+    # photo.py
+    "PHOTO_BACKGROUND_AMOUNT",
+    "PHOTO_CELL",
+    "PHOTO_DITHER",
+    "PHOTO_MAX_CELL",
+    "Background",
+    "Grade",
+    "PhotoResult",
+    "photo_document",
 ]
 
 # The eleven Material Design icons, then the eight lucide activity icons
